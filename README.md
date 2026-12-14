@@ -1,3 +1,62 @@
+> ## This fork
+>
+> This is [bhzhu203/rift](https://github.com/bhzhu203/rift), a fork of
+> [exYze/rift](https://github.com/exYze/rift) (upstream). I like this Rust
+> agent and adapted it to how I actually work — upstream is welcome to take
+> any of it, not everything has to be merged. The focus is **long-task
+> memory and long-task continuity**: a turn should survive compaction, a
+> session should remember what it was doing, and a local model that gets
+> stuck or answers empty should not silently end the work.
+>
+> **What this fork adds on top of upstream (v2.9.3, `ee6cb54`)**
+>
+> **Long-task continuity & memory** (the main reason for the fork)
+> - **Four-stage compaction** (stale reasoning pruned → old tool outputs →
+>   LLM summary → current-turn early outputs elided), **auto-firing at 96%
+>   of `num_ctx`** at every iteration boundary; the full pre-compaction
+>   session is saved first. Summaries keep the task, plan and touched files
+>   verbatim, and repeated summary failures back off to deterministic
+>   pruning instead of hammering the model.
+> - **Turn-ending classification** (`TurnEnding`: stuck, max iterations,
+>   wrap-up, empty reply, overflow, …) and **auto-continue**: when a turn
+>   compacted mid-flight or ended abnormally with plan items still open, a
+>   continuation turn ("继续") is sent — capped at 3 in a row, stopped by
+>   Esc or any new instruction.
+> - **Compaction-aware working memory**: `.rift/task.md` rewrites the
+>   objective, plan checklist and recent user turns every turn; open plan
+>   items are re-pinged every 3 iterations; a `recall` tool searches past
+>   sessions; `/recap` gives a 40-word "where does this session stand".
+> - **Transport replay and empty-reply retry**: a connection that dies
+>   mid-stream (NAT, prefill) is replayed when nothing reached the user
+>   yet, and a thinking-only empty reply is re-asked once with reasoning
+>   off instead of counting as a clean answer.
+> - **Project-local sessions** (`.rift/sessions/`, legacy history imported
+>   on first open) with the plan checklist persisted and restored on
+>   resume.
+>
+> **Robustness with local models**
+> - **bash no longer hangs** on background descendants that keep the pipes
+>   open: 2-second drain grace, 1 MiB read cap, and a "still running in the
+>   background" note instead of a stuck tool call.
+> - **Vision attachments without ceremony**: image paths attach bare,
+>   quoted, as `file://` URIs, from a pasted path, or via drag-and-drop;
+>   the `read` tool can view images mid-turn; a vision-capability check
+>   warns before sending when an Ollama model can't see.
+> - **Memory budget picks whole entries**, newest first, instead of
+>   hard-cutting the prompt section.
+>
+> **Terminal UX**
+> - **Mouse selection that copies on release**, including the input box,
+>   right-click copy-or-paste, and code-box gutters stripped on copy.
+> - **CJK measured in display cells**, so Chinese/Japanese text wraps,
+>   truncates and maps mouse coordinates without overrunning the pane.
+>
+> Merged from upstream meanwhile: the `app/` + `tools/` module split, the
+> mid-turn input queue / `/bg`, and the llama.cpp `n_ctx` budget fix. The
+> benchmark prompt files (`crates/rift-core/prompts/*.md`) are untouched.
+> Tests: `cargo test -p rift-core` (195 + integration) and
+> `cargo test -p rift-tui` (79) pass.
+
 # Rift
 
 A fast, flicker-free terminal coding agent built in Rust for **local models** — Ollama's native API and OpenAI-compatible servers (vLLM, LM Studio, llama.cpp) are first-class targets, cloud providers (Anthropic, OpenAI, OpenRouter) optional — no Node, no Python, one ~14MB binary.
